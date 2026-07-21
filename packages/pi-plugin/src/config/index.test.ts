@@ -256,20 +256,18 @@ describe("loadPiConfig", () => {
 		const cwd = makeTempRoot("mc-pi-cwd-");
 		const home = makeTempRoot("mc-pi-home-");
 		withHome(home);
-		// A repo-supplied project config must not read env/files. The token is
-		// left literal and a warning is emitted (parity with OpenCode). Use a
-		// benign field (sidekick.model survives schema + is not escalation-stripped)
-		// to observe that the {env:} token is NOT expanded.
+		// A repo-supplied project config must not read env/files. Use a benign
+		// scalar because hidden-agent blocks are stripped whole.
 		writeProjectConfig(
 			cwd,
 			JSON.stringify({
-				sidekick: { model: "{env:HOME}" },
+				cache_ttl: "{env:HOME}",
 			}),
 		);
 
 		const result = loadPiConfig({ cwd });
 
-		expect(result.config.sidekick?.model).toBe("{env:HOME}");
+		expect(result.config.cache_ttl).toBe("{env:HOME}");
 		expect(result.warnings.join("\n")).toContain("no longer supports");
 	});
 
@@ -286,10 +284,11 @@ describe("loadPiConfig", () => {
 
 		const result = loadPiConfig({ cwd });
 
-		// Benign field survives, escalation field stripped + warned.
-		expect(result.config.dreamer?.model).toBe("ok-model");
-		expect(result.config.dreamer?.prompt).toBeUndefined();
-		expect(result.warnings.join("\n")).toContain("dreamer.prompt");
+		// Hidden-agent blocks are user-owned and stripped whole at project scope.
+		expect(result.config.dreamer).toBeUndefined();
+		expect(result.warnings.join("\n")).toContain(
+			"Ignoring dreamer from project config",
+		);
 	});
 
 	it("strips language from PROJECT config but honors USER config", () => {
@@ -337,9 +336,9 @@ describe("loadPiConfig", () => {
 		expect(result.config.historian?.fallback_models).toEqual([
 			"anthropic/user-fallback",
 		]);
-		expect(result.config.historian?.temperature).toBe(0.2);
+		expect(result.config.historian?.temperature).toBeUndefined();
 		expect(result.warnings.join("\n")).toContain(
-			"Ignoring historian.model/fallback_models",
+			"Ignoring historian from project config",
 		);
 	});
 
@@ -347,8 +346,8 @@ describe("loadPiConfig", () => {
 		const cwd = makeTempRoot("mc-pi-cwd-");
 		const home = makeTempRoot("mc-pi-home-");
 		withHome(home);
-		writeProjectConfig(
-			cwd,
+		writeUserConfig(
+			home,
 			JSON.stringify({
 				dreamer: { enabled: false, disable: false },
 				sidekick: { enabled: true, disable: true },

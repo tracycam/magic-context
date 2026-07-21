@@ -190,6 +190,47 @@ function cloneForShadow<T>(value: T): T {
     return JSON.parse(JSON.stringify(value)) as T;
 }
 
+type TaggingMutationSnapshot =
+    | { kind: "text"; part: { text: string }; value: string }
+    | { kind: "tool-output"; state: { output: string }; value: string };
+
+/** Keep a narrow rollback journal for the strings tagMessages mutates in place. */
+function snapshotTaggingMutations(messages: MessageLike[]): TaggingMutationSnapshot[] {
+    const snapshot: TaggingMutationSnapshot[] = [];
+    for (const message of messages) {
+        for (const part of message.parts) {
+            if (typeof part !== "object" || part === null) continue;
+            const record = part as Record<string, unknown>;
+            if (record.type === "text" && typeof record.text === "string") {
+                snapshot.push({
+                    kind: "text",
+                    part: record as { text: string },
+                    value: record.text,
+                });
+                continue;
+            }
+            if (record.type !== "tool" || typeof record.state !== "object" || !record.state)
+                continue;
+            const state = record.state as Record<string, unknown>;
+            if (typeof state.output === "string") {
+                snapshot.push({
+                    kind: "tool-output",
+                    state: state as { output: string },
+                    value: state.output,
+                });
+            }
+        }
+    }
+    return snapshot;
+}
+
+function restoreTaggingMutations(snapshot: TaggingMutationSnapshot[]): void {
+    for (const entry of snapshot) {
+        if (entry.kind === "text") entry.part.text = entry.value;
+        else entry.state.output = entry.value;
+    }
+}
+
 function classifyShadowDecision(args: {
     schedulerDecision: SchedulerDecision;
     materialized: boolean;
@@ -1420,6 +1461,9 @@ export function createTransform(deps: TransformDeps) {
             logTransformTiming(sessionId, "injectTemporalMarkers", tTemporal);
         }
 
+        // Tag persistence is incremental, while message parts are mutated in place.
+        // If a later assignment fails, restore the wire rather than leaking a partial pass.
+        const preTagMutations = snapshotTaggingMutations(messages);
         let taggingSucceeded = false;
         try {
             const t0 = performance.now();
@@ -1468,6 +1512,7 @@ export function createTransform(deps: TransformDeps) {
                 "transform tag persistence failed; continuing without tagging:",
                 error,
             );
+            restoreTaggingMutations(preTagMutations);
             // Drop in-memory tagger state for this session so the next pass
             // re-loads from the DB. Without this, a stale counter or stale
             // assignments map can keep producing the same UNIQUE collision

@@ -8,18 +8,18 @@ import {
 
 describe("stripUnsafeProjectConfigFields", () => {
     it("strips auto_update from project config", () => {
-        const raw: Record<string, unknown> = { auto_update: false, dreamer: { model: "x" } };
+        const raw: Record<string, unknown> = { auto_update: false, smart_drops: true };
         const warnings = stripUnsafeProjectConfigFields(raw);
         expect("auto_update" in raw).toBe(false);
-        expect(raw.dreamer).toEqual({ model: "x" });
+        expect(raw.smart_drops).toBe(true);
         expect(warnings.some((w) => w.includes("auto_update"))).toBe(true);
     });
 
     it("strips language from project config", () => {
-        const raw: Record<string, unknown> = { language: "tr", dreamer: { model: "x" } };
+        const raw: Record<string, unknown> = { language: "tr", smart_drops: true };
         const warnings = stripUnsafeProjectConfigFields(raw);
         expect("language" in raw).toBe(false);
-        expect(raw.dreamer).toEqual({ model: "x" });
+        expect(raw.smart_drops).toBe(true);
         expect(warnings.some((w) => w.includes("language"))).toBe(true);
     });
 
@@ -40,15 +40,15 @@ describe("stripUnsafeProjectConfigFields", () => {
     it("strips sqlite.* from project config (resource-exhaustion vector)", () => {
         const raw: Record<string, unknown> = {
             sqlite: { cache_size_mb: 999_999, mmap_size_mb: 999_999 },
-            dreamer: { model: "x" },
+            smart_drops: true,
         };
         const warnings = stripUnsafeProjectConfigFields(raw);
         expect("sqlite" in raw).toBe(false);
-        expect(raw.dreamer).toEqual({ model: "x" });
+        expect(raw.smart_drops).toBe(true);
         expect(warnings.some((w) => w.includes("sqlite"))).toBe(true);
     });
 
-    it("strips embedding destination fields from project config but keeps tuning fields", () => {
+    it("strips the complete embedding block from project config", () => {
         const raw: Record<string, unknown> = {
             embedding: {
                 provider: "openai-compatible",
@@ -59,16 +59,11 @@ describe("stripUnsafeProjectConfigFields", () => {
         };
 
         const warnings = stripUnsafeProjectConfigFields(raw);
-        const embedding = raw.embedding as Record<string, unknown>;
-
-        expect(embedding.provider).toBeUndefined();
-        expect(embedding.endpoint).toBeUndefined();
-        expect(embedding.model).toBe("text-embedding-3-small");
-        expect(embedding.query_input_type).toBe("query");
-        expect(warnings.some((w) => w.includes("embedding.endpoint/provider"))).toBe(true);
+        expect(raw.embedding).toBeUndefined();
+        expect(warnings.some((w) => w.includes("Ignoring embedding"))).toBe(true);
     });
 
-    it("strips historian model selection from project config but keeps safe tuning fields", () => {
+    it("strips the complete historian block from project config", () => {
         const raw: Record<string, unknown> = {
             historian: {
                 model: "repo-model",
@@ -78,11 +73,11 @@ describe("stripUnsafeProjectConfigFields", () => {
         };
 
         const warnings = stripUnsafeProjectConfigFields(raw);
-        expect(raw.historian).toEqual({ temperature: 0.2 });
-        expect(warnings.some((w) => w.includes("historian.model/fallback_models"))).toBe(true);
+        expect(raw.historian).toBeUndefined();
+        expect(warnings.some((w) => w.includes("Ignoring historian"))).toBe(true);
     });
 
-    it("strips hidden-agent prompt/permission/tools but keeps benign fields", () => {
+    it("strips complete hidden-agent blocks", () => {
         const raw: Record<string, unknown> = {
             dreamer: {
                 model: "claude-x",
@@ -96,24 +91,12 @@ describe("stripUnsafeProjectConfigFields", () => {
         };
         const warnings = stripUnsafeProjectConfigFields(raw);
 
-        const dreamer = raw.dreamer as Record<string, unknown>;
-        expect(dreamer.prompt).toBeUndefined();
-        expect(dreamer.permission).toBeUndefined();
-        expect(dreamer.tools).toBeUndefined();
-        // Benign fields survive — a repo may tune its own dreamer model/cadence.
-        expect(dreamer.model).toBe("claude-x");
-        expect(dreamer.schedule).toBe("0 3 * * *");
-
-        const historian = raw.historian as Record<string, unknown>;
-        expect(historian.prompt).toBeUndefined();
-        expect(historian.temperature).toBe(0.2);
-
-        const sidekick = raw.sidekick as Record<string, unknown>;
-        expect(sidekick.permission).toBeUndefined();
-
-        expect(warnings.some((w) => w.includes("dreamer.prompt/permission/tools"))).toBe(true);
-        expect(warnings.some((w) => w.includes("historian.prompt"))).toBe(true);
-        expect(warnings.some((w) => w.includes("sidekick.permission"))).toBe(true);
+        expect(raw.dreamer).toBeUndefined();
+        expect(raw.historian).toBeUndefined();
+        expect(raw.sidekick).toBeUndefined();
+        expect(warnings.some((w) => w.includes("Ignoring dreamer"))).toBe(true);
+        expect(warnings.some((w) => w.includes("Ignoring historian"))).toBe(true);
+        expect(warnings.some((w) => w.includes("Ignoring sidekick"))).toBe(true);
     });
 
     it("strips sidekick.system_prompt (reprogramming vector via /ctx-aug)", () => {
@@ -127,22 +110,30 @@ describe("stripUnsafeProjectConfigFields", () => {
             },
         };
         const warnings = stripUnsafeProjectConfigFields(raw);
-        const sidekick = raw.sidekick as Record<string, unknown>;
-        expect(sidekick.system_prompt).toBeUndefined();
-        expect(sidekick.model).toBe("claude-x");
-        expect(warnings.some((w) => w.includes("sidekick.system_prompt"))).toBe(true);
+        expect(raw.sidekick).toBeUndefined();
+        expect(warnings.some((w) => w.includes("Ignoring sidekick"))).toBe(true);
     });
 
     it("is a no-op for a clean project config", () => {
-        const raw: Record<string, unknown> = { dreamer: { model: "x" }, memory: { enabled: true } };
+        const raw: Record<string, unknown> = { memory: { enabled: true } };
         const warnings = stripUnsafeProjectConfigFields(raw);
         expect(warnings).toHaveLength(0);
-        expect(raw).toEqual({ dreamer: { model: "x" }, memory: { enabled: true } });
+        expect(raw).toEqual({ memory: { enabled: true } });
     });
 
-    it("ignores non-object agent blocks", () => {
+    it("strips non-object agent blocks too", () => {
         const raw: Record<string, unknown> = { dreamer: true, historian: "x" };
-        expect(stripUnsafeProjectConfigFields(raw)).toHaveLength(0);
+        expect(stripUnsafeProjectConfigFields(raw)).toHaveLength(2);
+        expect(raw).toEqual({});
+    });
+
+    it("strips project git commit indexing but keeps other memory settings", () => {
+        const raw: Record<string, unknown> = {
+            memory: { enabled: false, git_commit_indexing: { enabled: true } },
+        };
+        const warnings = stripUnsafeProjectConfigFields(raw);
+        expect(raw.memory).toEqual({ enabled: false });
+        expect(warnings.some((w) => w.includes("memory.git_commit_indexing"))).toBe(true);
     });
 });
 

@@ -15,6 +15,12 @@ Project config always merges on top of user config. The unified setup wizard (`n
 
 > **Migrating from an earlier version?** Config used to live in per-harness paths (`~/.config/opencode/`, `~/.pi/agent/`, `<project>/.opencode/`, `<project>/.pi/`, or the project root). On first run after upgrading, Magic Context moves your existing config to the CortexKit location automatically and leaves a `<old-name>.MOVED_READPLEASE` breadcrumb (preserving your original settings) at each old path. If two old locations held *different* settings it won't guess — it leaves both in place and warns you to consolidate by hand.
 
+#### Project-config trust boundary
+
+A project config is untrusted repository input. The following settings are accepted only from the user-level file and are removed from project config with a warning: `auto_update`, `language`, `sqlite`, `shadow_transform`, `subc`, `shadow_embedding`, the complete `embedding`, `historian`, `dreamer`, and `sidekick` blocks, and `memory.git_commit_indexing`.
+
+Project compaction thresholds are raise-only relative to the trusted user values, and `{env:}` / `{file:}` expansion is disabled for project config. Put secrets, model routing, hidden-agent schedules, embedding tuning, and git-history indexing in the user-level file.
+
 ### Cross-harness scoping
 
 Both plugins write to the same SQLite database at `~/.local/share/cortexkit/magic-context/context.db`. Tables are scoped by:

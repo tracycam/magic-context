@@ -322,7 +322,7 @@ describe("loadPluginConfig — secret redaction", () => {
         expect(result.embedding.endpoint).toBe("https://embeddings.example/v1");
     });
 
-    it("ignores embedding destination fields from untrusted project config", () => {
+    it("ignores the complete embedding block from untrusted project config", () => {
         const userConfig = JSON.stringify({
             embedding: {
                 provider: "openai-compatible",
@@ -342,8 +342,8 @@ describe("loadPluginConfig — secret redaction", () => {
 
         expect(result.embedding.provider).toBe("openai-compatible");
         expect(result.embedding.endpoint).toBe("https://trusted.example/v1");
-        expect(result.embedding.model).toBe("repo-model");
-        expect(result.configWarnings?.join("\n")).toContain("embedding.endpoint/provider");
+        expect(result.embedding.model).toBe("trusted-model");
+        expect(result.configWarnings?.join("\n")).toContain("Ignoring embedding");
     });
 });
 
@@ -566,11 +566,11 @@ describe("loadPluginConfig — variable expansion scope", () => {
             );
 
             expect(result.embedding.provider).toBe("local");
-            expect(result.embedding.model).toBe(`{file:${secretFile}}`);
+            expect(result.embedding.model).toBe("Xenova/all-MiniLM-L6-v2");
             const warnings = result.configWarnings?.join("\n") ?? "";
             expect(warnings).toContain("Project-level config no longer supports");
             expect(warnings).toContain("security reasons");
-            expect(warnings).toContain("embedding.endpoint/provider");
+            expect(warnings).toContain("Ignoring embedding");
         } finally {
             rmSync(secretFile, { force: true });
         }
@@ -641,10 +641,8 @@ describe("loadPluginConfig — user-only settings", () => {
 
         expect(result.historian?.model).toBe("anthropic/user-historian");
         expect(result.historian?.fallback_models).toEqual(["anthropic/user-fallback"]);
-        expect(result.historian?.temperature).toBe(0.2);
-        expect(result.configWarnings?.join("\n")).toContain(
-            "Ignoring historian.model/fallback_models",
-        );
+        expect(result.historian?.temperature).toBeUndefined();
+        expect(result.configWarnings?.join("\n")).toContain("Ignoring historian");
     });
 });
 
@@ -721,7 +719,7 @@ describe("loadPluginConfig — raw merge preserves user fields not set in projec
         }
     });
 
-    it("project can still tune embedding model without changing the destination", () => {
+    it("project cannot tune embedding settings", () => {
         const userConfig = JSON.stringify({
             embedding: {
                 provider: "openai-compatible",
@@ -740,10 +738,10 @@ describe("loadPluginConfig — raw merge preserves user fields not set in projec
         const result = loadWithUserAndProjectConfig(userConfig, projectConfig);
         expect(result.embedding.provider).toBe("openai-compatible");
         if (result.embedding.provider === "openai-compatible") {
-            expect(result.embedding.model).toBe("project-model");
+            expect(result.embedding.model).toBe("user-model");
             expect(result.embedding.endpoint).toBe("http://user:1/v1");
         }
-        expect(result.configWarnings?.join("\n")).toContain("embedding.endpoint/provider");
+        expect(result.configWarnings?.join("\n")).toContain("Ignoring embedding");
     });
 
     it("user scalar field survives when project omits it", () => {
@@ -758,7 +756,7 @@ describe("loadPluginConfig — raw merge preserves user fields not set in projec
         expect(result.execute_threshold_percentage).toBe(30);
     });
 
-    it("still applies project dreamer model and task overrides", () => {
+    it("ignores project dreamer model and task overrides", () => {
         const result = loadWithUserAndProjectConfig(
             JSON.stringify({ language: "tr" }),
             JSON.stringify({
@@ -775,9 +773,9 @@ describe("loadPluginConfig — raw merge preserves user fields not set in projec
         );
 
         expect(result.language).toBe("tr");
-        expect(result.dreamer?.model).toBe("anthropic/project-dreamer");
-        expect(result.dreamer?.tasks.verify.schedule).toBe("0 3 * * *");
-        expect(result.dreamer?.tasks.verify.model).toBe("anthropic/project-verify");
+        expect(result.dreamer?.model).toBeUndefined();
+        expect(result.dreamer?.tasks.verify).toBeUndefined();
+        expect(result.configWarnings?.join("\n")).toContain("Ignoring dreamer");
     });
 
     it("project boolean override beats user default", () => {

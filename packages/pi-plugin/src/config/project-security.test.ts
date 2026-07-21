@@ -11,9 +11,12 @@ describe("Pi project config security", () => {
 		const warnings = stripUnsafeProjectConfigFields(raw);
 
 		expect(raw.language).toBeUndefined();
-		expect(raw.dreamer).toEqual({ model: "x" });
+		expect(raw.dreamer).toBeUndefined();
 		expect(warnings.join("\n")).toContain(
 			"Ignoring language from project config",
+		);
+		expect(warnings.join("\n")).toContain(
+			"Ignoring dreamer from project config",
 		);
 	});
 });

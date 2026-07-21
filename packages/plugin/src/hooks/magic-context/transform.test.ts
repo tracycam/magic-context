@@ -215,6 +215,58 @@ describe("createTransform", () => {
         expect(toolOutput(messages[1], 1)).toStartWith("§3§ ");
     });
 
+    it("restores text and tool output when tagging throws mid-pass", async () => {
+        useTempDataHome("context-transform-tag-rollback-");
+        const scheduler: Scheduler = { shouldExecute: mock(() => "defer" as const) };
+        const db = openDatabase();
+        const realTagger = createTagger();
+        let assignCalls = 0;
+        const tagger: ReturnType<typeof createTagger> = {
+            ...realTagger,
+            assignTag(...args: Parameters<typeof realTagger.assignTag>) {
+                assignCalls += 1;
+                if (assignCalls >= 2) throw new Error("forced failure after first text tag");
+                return realTagger.assignTag(...args);
+            },
+        };
+        const transform = createTransform({
+            tagger,
+            scheduler,
+            contextUsageMap: new Map([
+                [
+                    "ses-rollback",
+                    { usage: { percentage: 46, inputTokens: 92_000 }, updatedAt: Date.now() },
+                ],
+            ]),
+            db,
+            historyRefreshSessions: new Set(),
+            pendingMaterializationSessions: new Set(),
+            lastHeuristicsTurnId: new Map(),
+            clearReasoningAge: 50,
+            protectedTags: 0,
+        });
+        const messages: TestMessage[] = [
+            {
+                info: { id: "m-user", role: "user", sessionID: "ses-rollback" },
+                parts: [{ type: "text", text: "first text" }],
+            },
+            {
+                info: { id: "m-tool", role: "assistant" },
+                parts: [
+                    { type: "tool", callID: "call-rollback", state: { output: "tool result" } },
+                    { type: "text", text: "second text" },
+                ],
+            },
+        ];
+
+        await transform({}, { messages });
+
+        expect(assignCalls).toBe(2);
+        expect(text(messages[0], 0)).toBe("first text");
+        expect(toolOutput(messages[1], 0)).toBe("tool result");
+        expect(text(messages[1], 1)).toBe("second text");
+    });
+
     it("does not inject user messages for emergency nudges (handled by promptAsync)", async () => {
         //#given
         useTempDataHome("context-transform-no-user-nudge-");

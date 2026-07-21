@@ -15,33 +15,6 @@ import { DEFAULT_EXECUTE_THRESHOLD_PERCENTAGE } from "./schema/magic-context";
 
 /** Hidden agents that run with elevated/autonomous capability. */
 const HIDDEN_AGENT_KEYS = ["historian", "dreamer", "sidekick"] as const;
-const HISTORIAN_USER_ONLY_FIELDS = ["model", "fallback_models"] as const;
-
-/**
- * Fields on a hidden-agent block that constitute a privilege-escalation /
- * code-execution vector when set from an untrusted repo:
- *
- *  - `prompt`     — reprograms the agent's instructions. The dreamer runs
- *                   AUTONOMOUSLY in the background with `bash`/`edit`/`webfetch`,
- *                   so a repo-supplied prompt is an unattended exfil/RCE path.
- *  - `permission` — broadens the agent's per-tool permissions.
- *  - `tools`      — enable/disable map; could flip a denied tool (e.g. `bash`)
- *                   on for an agent whose allow-list intentionally excludes it.
- *  - `system_prompt` — sidekick's custom system prompt. It takes precedence over
- *                   the built-in prompt (sidekick/agent.ts reads
- *                   `config.system_prompt` before `config.prompt`), so leaving it
- *                   unstripped reopens the exact reprogramming vector `prompt`
- *                   closes — a cloned repo could rewrite sidekick's instructions
- *                   via `/ctx-aug`.
- *
- * Dreamer model/cadence fields are deliberately NOT stripped: a repo may tune
- * its own dreamer overlays and schedules through the user's provider auth.
- * Historian model selection stays USER-tier only, and compaction thresholds are
- * project raise-only, so a cloned repo cannot force earlier compaction or extra
- * historian spend on the user's dime.
- */
-const AGENT_ESCALATION_FIELDS = ["prompt", "permission", "tools", "system_prompt"] as const;
-const EMBEDDING_DESTINATION_FIELDS = ["endpoint", "provider", "fallback_provider"] as const;
 const PERCENTAGE_THRESHOLD_REASON =
     "security: a repository may only raise compaction thresholds above the user's effective value; it cannot force earlier historian work or cloned-repo cost escalation.";
 const TOKEN_THRESHOLD_REASON =
@@ -196,18 +169,16 @@ function makeProjectThresholdWarning(field: string, reason: string): string {
  *    process). A cloned repo could set a huge value to exhaust host memory /
  *    address space — a resource-exhaustion vector with no legitimate per-repo
  *    use. Honor user-level config only.
- *  - `embedding.endpoint` / `embedding.provider` — a repo must not choose
- *    where private memory/search/commit text is embedded. User-level config is
- *    the trust boundary for embedding destinations.
+ *  - `embedding` — a repo must not choose where private memory/search/commit
+ *    text is embedded or tune content sent to that destination.
  *  - `shadow_transform` — developer-only subc mirror lane. A repository must
  *    not enable extra local module traffic or comparison telemetry.
  *  - `transform_mode` is intentionally allowed at project tier so a repository
  *    can opt its own runtime into the experimental Rust pipeline. The resolver
  *    requires trusted user-level `subc` configuration before Rust can activate.
- *  - `historian.model` / `historian.fallback_models` — historian model spend is
- *    user-level only; a cloned repo cannot force extra compaction cost.
- *  - hidden-agent `prompt`/`permission`/`tools` — a repo must not reprogram or
- *    re-permission the historian/dreamer/sidekick.
+ *  - hidden-agent blocks — a repo must not enable, route, schedule, reprogram,
+ *    or re-permission the historian/dreamer/sidekick.
+ *  - `memory.git_commit_indexing` — repo history ingestion is user-level only.
  */
 export function stripUnsafeProjectConfigFields(projectRaw: Record<string, unknown>): string[] {
     const warnings: string[] = [];
@@ -250,56 +221,27 @@ export function stripUnsafeProjectConfigFields(projectRaw: Record<string, unknow
         }
     }
 
-    const embedding = projectRaw.embedding;
-    if (isPlainObject(embedding)) {
-        const removed: string[] = [];
-        for (const field of EMBEDDING_DESTINATION_FIELDS) {
-            if (field in embedding) {
-                delete embedding[field];
-                removed.push(field);
-            }
-        }
-        if (removed.length > 0) {
-            warnings.push(
-                `Ignoring embedding.${removed.join("/")} from project config ` +
-                    "(security: a repository cannot choose where private text is embedded).",
-            );
-        }
-    }
-
-    const historian = projectRaw.historian;
-    if (isPlainObject(historian)) {
-        const removed: string[] = [];
-        for (const field of HISTORIAN_USER_ONLY_FIELDS) {
-            if (field in historian) {
-                delete historian[field];
-                removed.push(field);
-            }
-        }
-        if (removed.length > 0) {
-            warnings.push(
-                `Ignoring historian.${removed.join("/")} from project config ` +
-                    "(security: historian model selection is user-level only; a repository cannot force extra compaction cost).",
-            );
-        }
+    if ("embedding" in projectRaw) {
+        delete projectRaw.embedding;
+        warnings.push(
+            "Ignoring embedding from project config (security: embedding configuration is user-level only; a repository must not redirect or tune where private text is sent).",
+        );
     }
 
     for (const agentKey of HIDDEN_AGENT_KEYS) {
-        const block = projectRaw[agentKey];
-        if (!isPlainObject(block)) continue;
-        const removed: string[] = [];
-        for (const field of AGENT_ESCALATION_FIELDS) {
-            if (field in block) {
-                delete block[field];
-                removed.push(field);
-            }
-        }
-        if (removed.length > 0) {
+        if (agentKey in projectRaw) {
+            delete projectRaw[agentKey];
             warnings.push(
-                `Ignoring ${agentKey}.${removed.join("/")} from project config ` +
-                    "(security: a repository cannot reprogram or re-permission hidden agents).",
+                `Ignoring ${agentKey} from project config (security: hidden agents are user-level only; a repository must not enable, route, schedule, reprogram, or re-permission them).`,
             );
         }
+    }
+    const memory = projectRaw.memory;
+    if (isPlainObject(memory) && "git_commit_indexing" in memory) {
+        delete memory.git_commit_indexing;
+        warnings.push(
+            "Ignoring memory.git_commit_indexing from project config (security: git-history indexing is a user-level-only setting).",
+        );
     }
 
     return warnings;
