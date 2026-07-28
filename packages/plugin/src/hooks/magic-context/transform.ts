@@ -1358,6 +1358,7 @@ export function createTransform(deps: TransformDeps) {
                     boundaryContextLimit,
                     inMemoryTail,
                     taggerFloor,
+                    canUseEmptySentinels,
                 );
                 if (triggerResult.shouldFire) {
                     sessionLog(

@@ -207,6 +207,7 @@ function estimateProjectedPostDropPercentage(
     sessionId: string,
     usage: ContextUsage,
     activeTags: readonly TagEntry[],
+    canClearTypedReasoning: boolean,
     clearReasoningAge?: number,
     clearedReasoningThroughTag?: number,
 ): number | null {
@@ -234,7 +235,11 @@ function estimateProjectedPostDropPercentage(
     //    projected as droppable here. The tiered emergency drop fires only at ≥85%,
     //    which is above this trigger's window, so it is intentionally not modeled.)
     const maxTag = activeTags.reduce((max, t) => Math.max(max, t.tagNumber), 0);
-    if (clearReasoningAge !== undefined && clearedReasoningThroughTag !== undefined) {
+    if (
+        canClearTypedReasoning &&
+        clearReasoningAge !== undefined &&
+        clearedReasoningThroughTag !== undefined
+    ) {
         const reasoningAgeCutoff = maxTag - clearReasoningAge;
         for (const tag of activeTags) {
             if (tag.type !== "message") continue;
@@ -418,6 +423,7 @@ export function checkCompartmentTrigger(
     contextLimit?: number,
     inMemoryTail?: InMemoryTailSource | LazyInMemoryTailSource,
     taggerFloorOverride?: number,
+    canClearTypedReasoning = false,
 ): CompartmentTriggerResult {
     if (sessionMeta.compartmentInProgress) {
         sessionLog(
@@ -593,6 +599,7 @@ export function checkCompartmentTrigger(
         sessionId,
         usage,
         preloadedActiveTags ?? getActiveTagsBySession(db, sessionId),
+        canClearTypedReasoning,
         clearReasoningAge,
         sessionMeta.clearedReasoningThroughTag,
     );

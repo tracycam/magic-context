@@ -469,6 +469,80 @@ describe("checkCompartmentTrigger", () => {
         expect(result).toEqual({ shouldFire: false });
     });
 
+    it("does not project typed reasoning cleanup for a provider that cannot perform it", () => {
+        useTempDataHome("compartment-trigger-reasoning-unsupported-");
+        createOpenCodeDb("ses-reasoning-unsupported", [
+            { id: "m-1", role: "user", text: "setup" },
+            { id: "m-2", role: "assistant", text: "done" },
+            { id: "m-3", role: "user", text: "a ".repeat(7000) },
+            { id: "m-4", role: "assistant", text: "b ".repeat(7000) },
+            { id: "m-5", role: "user", text: "protected tail 1" },
+            { id: "m-6", role: "user", text: "protected tail 2" },
+            { id: "m-7", role: "user", text: "protected tail 3" },
+            { id: "m-8", role: "user", text: "protected tail 4" },
+            { id: "m-9", role: "user", text: "protected tail 5" },
+        ]);
+        const db = openDatabase();
+        insertTag(db, "ses-reasoning-unsupported", "m-1", "message", 100, 1, 800);
+        insertTag(db, "ses-reasoning-unsupported", "m-2", "message", 100, 2);
+
+        const result = checkCompartmentTrigger(
+            db,
+            "ses-reasoning-unsupported",
+            makeSessionMeta("ses-reasoning-unsupported", 62),
+            { percentage: 63, inputTokens: 126_000 },
+            62,
+            65,
+            6500,
+            1,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            false,
+        );
+
+        expect(result).toMatchObject({ shouldFire: true, reason: "projected_headroom" });
+    });
+
+    it("still projects typed reasoning cleanup when the provider can perform it", () => {
+        useTempDataHome("compartment-trigger-reasoning-supported-");
+        createOpenCodeDb("ses-reasoning-supported", [
+            { id: "m-1", role: "user", text: "setup" },
+            { id: "m-2", role: "assistant", text: "done" },
+            { id: "m-3", role: "user", text: "a ".repeat(7000) },
+            { id: "m-4", role: "assistant", text: "b ".repeat(7000) },
+            { id: "m-5", role: "user", text: "protected tail 1" },
+            { id: "m-6", role: "user", text: "protected tail 2" },
+            { id: "m-7", role: "user", text: "protected tail 3" },
+            { id: "m-8", role: "user", text: "protected tail 4" },
+            { id: "m-9", role: "user", text: "protected tail 5" },
+        ]);
+        const db = openDatabase();
+        insertTag(db, "ses-reasoning-supported", "m-1", "message", 100, 1, 800);
+        insertTag(db, "ses-reasoning-supported", "m-2", "message", 100, 2);
+
+        const result = checkCompartmentTrigger(
+            db,
+            "ses-reasoning-supported",
+            makeSessionMeta("ses-reasoning-supported", 62),
+            { percentage: 63, inputTokens: 126_000 },
+            62,
+            65,
+            6500,
+            1,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            true,
+        );
+
+        expect(result).toEqual({ shouldFire: false });
+    });
+
     it("does not force-fire at 80% when pending drops are enough to bring usage below target", () => {
         useTempDataHome("compartment-trigger-force-skip-");
         createOpenCodeDb("ses-force-skip", [
