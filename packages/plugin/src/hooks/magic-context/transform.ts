@@ -1855,6 +1855,7 @@ export function createTransform(deps: TransformDeps) {
             // empty-sentinel gate and whole-message placeholder choice agrees for
             // this transform pass, including cold DB-recovered passes.
             resolvedProviderID,
+            resolvedModelName: modelForBudget?.modelID,
             passOutcome,
             historyRefreshSessions: deps.historyRefreshSessions,
             m0M1: {

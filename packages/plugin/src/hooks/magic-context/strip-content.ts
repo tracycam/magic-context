@@ -485,14 +485,15 @@ const REASONING_PART_TYPES = new Set(["reasoning", "thinking", "redacted_thinkin
 export function stripReasoningFromMergedAssistants(
     messages: MessageLike[],
     providerID?: string,
+    modelName?: string,
 ): number {
-    // Anthropic-only workaround for @ai-sdk/anthropic's groupIntoBlocks
-    // index-0-thinking rule. openai-compatible providers like Kimi/
-    // Moonshot enforce the opposite invariant (every tool-call assistant
-    // must have non-empty `reasoning_content`), so the strip would
-    // trigger 400 "reasoning_content is missing" there. See call site
-    // in transform.ts for the full rationale.
-    if (providerID !== "anthropic") return 0;
+    // Anthropic-transport workaround for @ai-sdk/anthropic's groupIntoBlocks
+    // index-0-thinking rule. Besides the native provider, Claude models routed
+    // through proxies such as GitHub Copilot use the same signed-block contract.
+    // OpenAI-compatible non-Claude models like Kimi/Moonshot enforce the opposite
+    // invariant, so model-name matching must stay Claude-specific.
+    const isClaudeModel = modelName?.toLowerCase().includes("claude") === true;
+    if (providerID !== "anthropic" && !isClaudeModel) return 0;
 
     let stripped = 0;
     let prevRole: string | undefined;

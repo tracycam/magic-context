@@ -364,6 +364,8 @@ interface RunPostTransformPhaseArgs {
      * cannot diverge from the main transform on cold DB-recovered passes.
      */
     resolvedProviderID?: string;
+    /** Current model identifier/name used for Claude-specific message handling. */
+    resolvedModelName?: string;
     passOutcome?: PassOutcome;
     historyRefreshSessions?: Set<string>;
     m0M1?: {
@@ -448,11 +450,16 @@ export function evaluateEmergencyFailClosed(input: {
 export function finalizeMessageRepresentation(
     messages: MessageLike[],
     resolvedProviderID?: string,
+    resolvedModelName?: string,
 ): { clearedParts: number; mergedReasoningParts: number } {
     const clearedParts = modelAcceptsEmptyContent(resolvedProviderID)
         ? stripClearedReasoning(messages)
         : 0;
-    const mergedReasoningParts = stripReasoningFromMergedAssistants(messages, resolvedProviderID);
+    const mergedReasoningParts = stripReasoningFromMergedAssistants(
+        messages,
+        resolvedProviderID,
+        resolvedModelName,
+    );
     return { clearedParts, mergedReasoningParts };
 }
 
@@ -1596,6 +1603,7 @@ export async function runPostTransformPhase(
     const finalRepresentation = finalizeMessageRepresentation(
         args.messages,
         args.resolvedProviderID,
+        args.resolvedModelName,
     );
     sessionLog(
         args.sessionId,

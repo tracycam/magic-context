@@ -972,14 +972,36 @@ describe("strip-content", () => {
                 expect(a2.parts[0]).toEqual({ type: "reasoning", text: "second reasoning" });
             });
 
-            it("#then is a no-op for github-copilot", () => {
+            it("#then applies to github-copilot when the model name contains claude case-insensitively", () => {
                 const u = message("m-u", "user", [{ type: "text", text: "hi" }]);
                 const a1 = message("m-a1", "assistant", [{ type: "reasoning", text: "first" }]);
                 const a2 = message("m-a2", "assistant", [{ type: "reasoning", text: "second" }]);
 
-                const stripped = stripReasoningFromMergedAssistants([u, a1, a2], "github-copilot");
+                const stripped = stripReasoningFromMergedAssistants(
+                    [u, a1, a2],
+                    "github-copilot",
+                    "CLAUDE-Opus-5",
+                );
+
+                expect(stripped).toBe(1);
+                expect(a1.parts[0]).toEqual({ type: "reasoning", text: "first" });
+                expect(a2.parts[0]).toEqual(SENTINEL);
+            });
+
+            it("#then remains a no-op for a non-Claude github-copilot model", () => {
+                const u = message("m-u", "user", [{ type: "text", text: "hi" }]);
+                const a1 = message("m-a1", "assistant", [{ type: "reasoning", text: "first" }]);
+                const a2 = message("m-a2", "assistant", [{ type: "reasoning", text: "second" }]);
+
+                const stripped = stripReasoningFromMergedAssistants(
+                    [u, a1, a2],
+                    "github-copilot",
+                    "gpt-5.5",
+                );
 
                 expect(stripped).toBe(0);
+                expect(a1.parts[0]).toEqual({ type: "reasoning", text: "first" });
+                expect(a2.parts[0]).toEqual({ type: "reasoning", text: "second" });
             });
 
             it("#then runs normally for providerID === 'anthropic'", () => {
